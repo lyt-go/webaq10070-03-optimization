@@ -14,7 +14,10 @@
 ├── frontend/                 Vue 3 + Vite + TypeScript 前端（唯一运行单元）
 │   ├── src/views/WorkbenchView.vue|tsx  全部模块共享工作台
 │   ├── src/domain/           每个模块独立数据计算与状态逻辑
-│   ├── src/api/local-service.ts   本地数据服务：列表、筛选、动作流转、导出
+│   ├── src/api/local-service.ts   本地数据服务：列表、筛选、动作流转
+│   ├── src/api/overview.ts        运营概览只读统计（首屏轻量块）
+│   ├── src/api/csv-export.ts      CSV 复核清单生成/下载（点击导出时按需加载）
+│   ├── src/api/export-manager.ts  导出请求登记、快照、失败重试与持久化
 │   ├── src/data/             模块元数据 / 示例数据 / localStorage 持久化
 │   └── vite.config.ts        dev server 配置（open: false，无 /api 代理）
 ├── .gitignore

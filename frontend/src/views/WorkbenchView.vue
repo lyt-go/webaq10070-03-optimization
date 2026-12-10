@@ -33,6 +33,36 @@
       </ul>
     </details>
 
+    <details class="cross-module-panel" open v-if="exportRequests.length">
+      <summary>复核清单导出请求（{{ exportRequests.length }}）</summary>
+      <ul class="export-list">
+        <li
+          v-for="(item, index) in exportRequests"
+          :key="item.id"
+          :data-testid="`export-row-${index}`"
+          :data-status="item.status"
+        >
+          <span class="export-state">
+            {{ item.status === 'done' ? '已出文件' : item.status === 'failed' ? '加载失败' : '生成中…' }}
+            <small v-if="item.status === 'failed'">（此前{{ item.producedFile ? '已' : '未' }}出过文件）</small>
+          </span>
+          <span class="export-meta">
+            范围：{{ describeFilters(item.filters) }} ｜ 清单条数：{{ item.snapshot.length }}
+            <template v-if="item.errorMessage"> ｜ {{ item.errorMessage }}</template>
+          </span>
+          <button
+            v-if="item.status === 'failed'"
+            class="link"
+            type="button"
+            :data-testid="`retry-export-${index}`"
+            @click="retry(item.id)"
+          >
+            重试导出
+          </button>
+        </li>
+      </ul>
+    </details>
+
     <div class="stat-row">
       <article v-for="item in stats" :key="item.label" class="stat-card">
         <span class="stat-label">{{ item.label }}</span>
@@ -111,12 +141,34 @@
   </section>
 </template>
 
+<style scoped>
+.export-list {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 6px;
+}
+.export-list li {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+  font-size: 13px;
+}
+.export-state {
+  font-weight: 600;
+  white-space: nowrap;
+}
+.export-meta {
+  color: #4a5a52;
+}
+</style>
+
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 
 import {
   createEntry,
-  downloadEntries,
   downloadAllJSON,
   listEntries,
   moduleMeta,
@@ -124,6 +176,13 @@ import {
   batchConfirm,
   batchRollback,
 } from '@/api/local-service'
+import {
+  listExportRequests,
+  requestExport,
+  retryExport,
+  subscribeExportRequests,
+  type ExportRequest,
+} from '@/api/export-manager'
 import { listRows } from '@/data/local-store'
 import type { EntryRow } from '@/data/types'
 
@@ -201,11 +260,44 @@ function resetFilters() {
 async function exportRows() {
   errorMessage.value = ''
   try {
-    await downloadEntries(meta.key, filters.value)
+    // 登记请求时按当前筛选范围抓取快照；CSV 生成代码按需加载，
+    // 慢网速下模块未到达期间，其他标签页新登记的版本不会串进这份清单。
+    requestExport(meta.key, meta.name, filters.value)
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '导出失败'
   }
 }
+
+// 导出请求登记表：持久化在 localStorage，离开本页再回来仍能看到
+// 每条请求的状态与「是否已出过文件」，失败的共用资源可在此重试。
+const exportRequests = ref<ExportRequest[]>([])
+let unsubscribeExports: (() => void) | null = null
+
+function describeFilters(activeFilters: Record<string, string>): string {
+  const pairs = Object.entries(activeFilters).filter(([, value]) => value.trim() !== '')
+  return pairs.length ? pairs.map(([field, value]) => `${field}包含「${value.trim()}」`).join('，') : '全部记录'
+}
+
+function retry(requestId: string) {
+  errorMessage.value = ''
+  try {
+    // 沿用原条件重新登记：快照按当前数据抓取，重试只得到一份当前范围的清单。
+    retryExport(requestId)
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '重试失败'
+  }
+}
+
+onMounted(() => {
+  exportRequests.value = listExportRequests(meta.key)
+  unsubscribeExports = subscribeExportRequests(() => {
+    exportRequests.value = listExportRequests(meta.key)
+  })
+})
+
+onUnmounted(() => {
+  unsubscribeExports?.()
+})
 
 function exportJSON() {
   errorMessage.value = ''
